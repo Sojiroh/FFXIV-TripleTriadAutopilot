@@ -293,7 +293,7 @@ public abstract partial class AutoCommon
         }
         var position = localPlayer.Position;
         var navmesh = NavmeshIPC.Instance;
-        var groundPoint = (ECommons.DalamudServices.Svc.Condition[ConditionFlag.InFlight] ? (navmesh.PointOnFloor(position, allowUnlandable: false, GroundSearchHalfExtentMeters) ?? navmesh.NearestStandablePoint(position, GroundSearchHalfExtentMeters, GroundSearchHalfExtentMeters)) : navmesh.NearestStandablePoint(position, GroundSearchHalfExtentMeters, GroundSearchHalfExtentMeters));
+        var groundPoint = (ECommons.DalamudServices.Svc.Condition[ConditionFlag.InFlight] ? (navmesh.PointOnFloor(position, allowUnreachable: false, GroundSearchHalfExtentMeters) ?? navmesh.NearestPoint(position, GroundSearchHalfExtentMeters, GroundSearchHalfExtentMeters)) : navmesh.NearestPoint(position, GroundSearchHalfExtentMeters, GroundSearchHalfExtentMeters));
         if (groundPoint is not { } solidGround)
         {
             Warn(scope + ": off solid ground (" + ConditionTag() + ") with no reachable mesh point to relocate to; teleport may fail");

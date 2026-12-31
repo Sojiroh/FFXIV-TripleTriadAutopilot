@@ -355,8 +355,8 @@ public abstract partial class AutoCommon
             return;
         }
         outsideMovementWarned = true;
-        Warn(scope + ": the character keeps moving on its own, so every path is dropped as soon as it starts. If the pathfinder's 'Cancel current path on player movement input' setting is on, turn it off; a held movement key, auto-run or a drifting controller does the same.");
-        ECommons.DalamudServices.Svc.Chat.PrintError("[TTA] The character keeps moving on its own, so paths are dropped as soon as they start. Turn off the pathfinder's 'cancel path on movement input' setting, and check that no key or auto-run is held.");
+        Warn(scope + ": the character keeps moving on its own, so every path is dropped as soon as it starts. If MappingTheRealm's 'Cancel on manual movement' setting is on, turn it off; a held movement key, auto-run or a drifting controller does the same.");
+        ECommons.DalamudServices.Svc.Chat.PrintError("[TTA] The character keeps moving on its own, so paths are dropped as soon as they start. Turn off MappingTheRealm's 'Cancel on manual movement' setting, and check that no key or auto-run is held.");
     }
 
     private async Task<bool> WaitForStillness(int budgetMs)
@@ -455,7 +455,7 @@ public abstract partial class AutoCommon
             {
                 continue;
             }
-            if (navmesh.NearestStandablePoint(aetheryte.Position, AetheryteFloorHalfExtentMeters, AetheryteFloorHalfExtentMeters) is not { } standablePoint)
+            if (navmesh.NearestPoint(aetheryte.Position, AetheryteFloorHalfExtentMeters, AetheryteFloorHalfExtentMeters) is not { } standablePoint)
             {
                 continue;
             }
@@ -559,7 +559,7 @@ public abstract partial class AutoCommon
         }
         var position = localPlayer.Position;
         var navmesh = NavmeshIPC.Instance;
-        var standable = navmesh.NearestStandablePoint(position, UnstickStepHalfExtentMeters, UnstickStepHalfExtentMeters);
+        var standable = navmesh.NearestPoint(position, UnstickStepHalfExtentMeters, UnstickStepHalfExtentMeters);
         if (!standable.HasValue || Vector3.Distance(position, standable.Value) < UnstickStepMinMeters)
         {
             standable = SideStep(navmesh, position, target, stalls);
@@ -584,7 +584,7 @@ public abstract partial class AutoCommon
         direction = Vector2.Normalize(direction);
         var perpendicular = ((stalls % 2 == 0) ? new Vector2(-direction.Y, direction.X) : new Vector2(direction.Y, -direction.X));
         var sidePoint = position + new Vector3(perpendicular.X * UnstickSideStepMeters, 0f, perpendicular.Y * UnstickSideStepMeters);
-        var standable = navmesh.NearestStandablePoint(sidePoint, UnstickSideStepHalfExtentMeters, UnstickSideStepHalfExtentMeters);
+        var standable = navmesh.NearestPoint(sidePoint, UnstickSideStepHalfExtentMeters, UnstickSideStepHalfExtentMeters);
         if (standable is not { } standablePoint || !(Vector3.Distance(position, standablePoint) >= UnstickStepMinMeters))
         {
             return null;
@@ -596,8 +596,8 @@ public abstract partial class AutoCommon
     {
         var navmesh = NavmeshIPC.Instance;
         var point = destination with { Y = destination.Y + SnapLiftMeters };
-        var floor = navmesh.PointOnFloor(point, allowUnlandable: false, SnapHalfExtentMeters) ?? navmesh.PointOnFloor(point, allowUnlandable: true, SnapHalfExtentMeters);
-        var snapped = (floor is { } floorPoint && destination.Y - floorPoint.Y <= SnapMaxDropMeters) ? floorPoint : (navmesh.NearestStandablePoint(destination) ?? destination);
+        var floor = navmesh.PointOnFloor(point, allowUnreachable: false, SnapHalfExtentMeters) ?? navmesh.PointOnFloor(point, allowUnreachable: true, SnapHalfExtentMeters);
+        var snapped = (floor is { } floorPoint && destination.Y - floorPoint.Y <= SnapMaxDropMeters) ? floorPoint : (navmesh.NearestPoint(destination) ?? destination);
         var snapDistance = Vector3.Distance(destination, snapped);
         if (snapDistance >= SnapReportMeters)
         {

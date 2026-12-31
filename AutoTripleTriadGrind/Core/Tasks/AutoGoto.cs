@@ -47,7 +47,7 @@ internal sealed class AutoGoto(uint territoryId, Vector3 destination) : AutoComm
             ECommons.DalamudServices.Svc.Chat.PrintError("[TTA] Stop the run before using goto.");
             return;
         }
-        if (!ExternalPlugins.IsInstalled(ExternalPlugin.Vnavmesh))
+        if (!ExternalPlugins.IsInstalled(ExternalPlugin.MappingTheRealm))
         {
             ECommons.DalamudServices.Svc.Chat.PrintError("[TTA] Goto needs the pathfinding plugin listed on the Plugins page.");
             return;

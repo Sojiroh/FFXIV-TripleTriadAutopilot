@@ -37,6 +37,8 @@ internal sealed class MoveOp(Func<MoveOp, Task> body) : AutoTask
 
     private const float DefaultArriveMeters = 3f;
 
+    private const float PathToleranceMeters = 0.25f;
+
     private const float TeleportCastCompleteSeconds = 5f;
 
     private const uint DismountGeneralActionId = 23u;
@@ -83,7 +85,7 @@ internal sealed class MoveOp(Func<MoveOp, Task> body) : AutoTask
     private async Task Navigate(Vector3 destination, MovementConfig config, Func<bool>? stopCondition)
     {
         await WaitUntil(() => IPlayerCharacterExtensions.get_Available(Player), "WaitingForPlayer");
-        var tolerance = Math.Max(config.Tolerance.GetValueOrDefault(), Navmesh.Tolerance());
+        var tolerance = Math.Max(config.Tolerance.GetValueOrDefault(), PathToleranceMeters);
         if (Player.WithinRange(destination, tolerance) || (stopCondition?.Invoke() ?? false))
         {
             return;
@@ -100,24 +102,12 @@ internal sealed class MoveOp(Func<MoveOp, Task> body) : AutoTask
         using (new OnDispose(StopOwnedPath))
         {
             var fly = IPlayerCharacterExtensions.get_InFlight(Player) || (config.Movement.HasFlag(MovementOptions.Fly) && Control.CanFly);
-            ErrorIf(!Navmesh.PathfindAndMoveCloseTo(destination, fly, config.Tolerance ?? DefaultArriveMeters), $"Could not start pathfinding to {destination}");
+            // The route walks to the exact point, so reaching the arrival range is what ends it.
+            var arriveRange = Math.Max(config.Tolerance ?? DefaultArriveMeters, PathToleranceMeters);
+            ErrorIf(!Navmesh.MoveTo(destination, fly), $"Could not start pathfinding to {destination}");
             Status = $"Moving to {destination}";
             await NextFrame();
-            await WaitWhile(() =>
-            {
-                if (!Player.WithinRange(destination, tolerance))
-                {
-                    if (stopCondition?.Invoke() != true)
-                    {
-                        return Navmesh.IsBusy();
-                    }
-                }
-                return false;
-            }, "Navigate");
-            if (stopCondition?.Invoke() ?? false)
-            {
-                await StopPathfinding();
-            }
+            await WaitWhile(() => !Player.WithinRange(destination, arriveRange) && stopCondition?.Invoke() != true && Navmesh.IsBusy(), "Navigate");
         }
         if (config.Movement.HasFlag(MovementOptions.Dismount) && Player.WithinRange(destination, tolerance))
         {
@@ -298,7 +288,7 @@ internal sealed class MoveOp(Func<MoveOp, Task> body) : AutoTask
         }
         if (IPlayerCharacterExtensions.get_InFlight(Player))
         {
-            if (Navmesh.NearestPointReachable(Player.Position) is { } landingPoint)
+            if (Navmesh.NearestPoint(Player.Position) is { } landingPoint)
             {
                 await Navigate(landingPoint, MovementConfig.Everything, null);
             }
@@ -327,12 +317,7 @@ internal sealed class MoveOp(Func<MoveOp, Task> body) : AutoTask
     {
         CancelToken.ThrowIfCancellationRequested();
         Navmesh.Stop();
-        if (!Navmesh.IsPathfinding())
-        {
-            return;
-        }
-        await WaitWhile(Navmesh.IsPathfinding, "StopPathfinding");
-        Navmesh.Stop();
+        await WaitWhile(() => Navmesh.HasRoute, "StopPathfinding");
     }
 
     private static void StopOwnedPath()

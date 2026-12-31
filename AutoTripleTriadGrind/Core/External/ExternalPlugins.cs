@@ -8,7 +8,7 @@ public static class ExternalPlugins
 {
     private static readonly ExternalPlugin[] all = new ExternalPlugin[1];
 
-    public static readonly IReadOnlyDictionary<ExternalPlugin, ExternalPluginInfo> Catalog = new Dictionary<ExternalPlugin, ExternalPluginInfo> { [ExternalPlugin.Vnavmesh] = new ExternalPluginInfo("vnavmesh", "vnavmesh", "https://puni.sh/api/repository/veyn", "Pathfinding, flying, and movement to Triple Triad NPCs.", Required: true) };
+    public static readonly IReadOnlyDictionary<ExternalPlugin, ExternalPluginInfo> Catalog = new Dictionary<ExternalPlugin, ExternalPluginInfo> { [ExternalPlugin.MappingTheRealm] = new ExternalPluginInfo("MappingTheRealm", "MappingTheRealm", "https://love.puni.sh/ment.json", "Pathfinding, flying, and movement to Triple Triad NPCs.", Required: true) };
 
     public static IReadOnlyList<ExternalPlugin> All => all;
 

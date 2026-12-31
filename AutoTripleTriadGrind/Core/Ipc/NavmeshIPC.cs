@@ -1,220 +1,225 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
+using System.Threading.Tasks;
 using Dalamud.Plugin.Ipc;
 using ECommons.DalamudServices;
+using MeshStatus = (uint TerritoryId, bool GroundReady, bool FlightReady, bool JumpsReady, bool IsBuilding, float Progress);
 
 namespace AutoTripleTriadGrind.Core.Ipc;
 
+// MappingTheRealm runs one route at a time for every plugin. A route is a Task that ends on arrival, on Stop or on failure,
+// and Stop only ends the routes this plugin started.
 internal sealed class NavmeshIPC
 {
-    public const int WaypointsUnavailable = -1;
-
     private const float AboveEveryTerrainY = 1024f;
-
-    private const float NoTolerance = 0f;
 
     private const float BuildIdle = -1f;
 
-    private const string IsReadyFailed = "[TTA] Navmesh IsReady failed";
+    private const string GetMeshStatusFailed = "[TTA] Navmesh GetMeshStatus failed";
 
-    private const string BuildProgressFailed = "[TTA] Navmesh BuildProgress failed";
+    private const string IsMovingFailed = "[TTA] Navmesh IsMoving failed";
 
-    private const string IsRunningFailed = "[TTA] Navmesh IsRunning failed";
+    private const string IsPathfindingFailed = "[TTA] Navmesh IsPathfinding failed";
 
-    private const string SimpleMovePathfindFailed = "[TTA] Navmesh SimpleMove.PathfindInProgress failed";
+    private const string IsPathingFailed = "[TTA] Navmesh IsPathing failed";
 
-    private const string NavPathfindFailed = "[TTA] Navmesh Nav.PathfindInProgress failed";
+    private const string NearestPointFailed = "[TTA] Navmesh GetNearestPointOnMesh failed";
 
-    private const string NearestPointFailed = "[TTA] Navmesh NearestPoint failed";
+    private const string PointOnFloorFailed = "[TTA] Navmesh GetFloor failed";
 
-    private const string NearestPointReachableFailed = "[TTA] Navmesh NearestPointReachable failed";
-
-    private const string PointOnFloorFailed = "[TTA] Navmesh PointOnFloor failed";
-
-    private const string NumWaypointsFailed = "[TTA] Navmesh NumWaypoints failed";
-
-    private const string ListWaypointsFailed = "[TTA] Navmesh ListWaypoints failed";
+    private const string WalkingPathFailed = "[TTA] Navmesh CalculateWalkingPath failed";
 
     private const string StopFailed = "[TTA] Navmesh Stop failed";
 
-    private const string MoveToFailed = "[TTA] Navmesh Path.MoveTo failed";
-
-    private const string GetToleranceFailed = "[TTA] Navmesh Path.GetTolerance failed";
-
-    private const string PathfindAndMoveCloseToFailed = "[TTA] Navmesh SimpleMove.PathfindAndMoveCloseTo failed";
-
     private static NavmeshIPC? instance;
 
-    private readonly ICallGateSubscriber<bool> pathIsRunning;
+    private readonly ICallGateSubscriber<MeshStatus> getMeshStatus;
 
-    private readonly ICallGateSubscriber<bool> simpleMovePathfindInProgress;
+    private readonly ICallGateSubscriber<bool> isMoving;
 
-    private readonly ICallGateSubscriber<bool> navPathfindInProgress;
+    private readonly ICallGateSubscriber<bool> isPathfinding;
 
-    private readonly ICallGateSubscriber<bool> navIsReady;
+    private readonly ICallGateSubscriber<bool> isPathing;
 
-    private readonly ICallGateSubscriber<float> navBuildProgress;
+    private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> getNearestPointOnMesh;
 
-    private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> nearestPoint;
+    private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> getFloor;
 
-    private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> nearestPointReachable;
+    private readonly ICallGateSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>> calculateWalkingPath;
 
-    private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> pointOnFloor;
+    private readonly ICallGateSubscriber<Vector3, bool, Task> moveTo;
 
-    private readonly ICallGateSubscriber<object> pathStop;
+    private readonly ICallGateSubscriber<Vector3[], bool, Task> moveAlongPath;
 
-    private readonly ICallGateSubscriber<List<Vector3>, bool, object> pathMoveTo;
+    private readonly ICallGateSubscriber<object> stop;
 
-    private readonly ICallGateSubscriber<int> pathNumWaypoints;
+    private readonly Func<MeshStatus> meshStatusCall;
 
-    private readonly ICallGateSubscriber<List<Vector3>> pathListWaypoints;
+    private readonly Func<bool> isMovingCall;
 
-    private readonly ICallGateSubscriber<float> pathGetTolerance;
+    private readonly Func<bool> isPathfindingCall;
 
-    private readonly ICallGateSubscriber<Vector3, bool, float, bool> simpleMovePathfindAndMoveCloseTo;
-
-    private readonly Func<bool> isRunningCall;
-
-    private readonly Func<bool> simpleMovePathfindInProgressCall;
-
-    private readonly Func<bool> navPathfindInProgressCall;
-
-    private readonly Func<bool> isReadyCall;
-
-    private readonly Func<float> buildProgressCall;
-
-    private readonly Func<int> numWaypointsCall;
-
-    private readonly Func<List<Vector3>?> listWaypointsCall;
-
-    private readonly Func<float> getToleranceCall;
+    private readonly Func<bool> isPathingCall;
 
     private readonly Action stopCall;
+
+    private Task route = Task.CompletedTask;
+
+    private int routeSerial;
 
     public static NavmeshIPC Instance => instance ?? (instance = new NavmeshIPC());
 
     private NavmeshIPC()
     {
         var pluginInterface = Svc.PluginInterface;
-        pathIsRunning = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Path.IsRunning");
-        simpleMovePathfindInProgress = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
-        navPathfindInProgress = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Nav.PathfindInProgress");
-        navIsReady = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.Nav.IsReady");
-        navBuildProgress = pluginInterface.GetIpcSubscriber<float>("vnavmesh.Nav.BuildProgress");
-        nearestPoint = pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
-        nearestPointReachable = pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPointReachable");
-        pointOnFloor = pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
-        pathStop = pluginInterface.GetIpcSubscriber<object>("vnavmesh.Path.Stop");
-        pathMoveTo = pluginInterface.GetIpcSubscriber<List<Vector3>, bool, object>("vnavmesh.Path.MoveTo");
-        pathNumWaypoints = pluginInterface.GetIpcSubscriber<int>("vnavmesh.Path.NumWaypoints");
-        pathListWaypoints = pluginInterface.GetIpcSubscriber<List<Vector3>>("vnavmesh.Path.ListWaypoints");
-        pathGetTolerance = pluginInterface.GetIpcSubscriber<float>("vnavmesh.Path.GetTolerance");
-        simpleMovePathfindAndMoveCloseTo = pluginInterface.GetIpcSubscriber<Vector3, bool, float, bool>("vnavmesh.SimpleMove.PathfindAndMoveCloseTo");
-        isRunningCall = pathIsRunning.InvokeFunc;
-        simpleMovePathfindInProgressCall = simpleMovePathfindInProgress.InvokeFunc;
-        navPathfindInProgressCall = navPathfindInProgress.InvokeFunc;
-        isReadyCall = navIsReady.InvokeFunc;
-        buildProgressCall = navBuildProgress.InvokeFunc;
-        numWaypointsCall = pathNumWaypoints.InvokeFunc;
-        listWaypointsCall = pathListWaypoints.InvokeFunc;
-        getToleranceCall = pathGetTolerance.InvokeFunc;
-        stopCall = pathStop.InvokeAction;
+        getMeshStatus = pluginInterface.GetIpcSubscriber<MeshStatus>("MappingTheRealm.GetMeshStatus");
+        isMoving = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsMoving");
+        isPathfinding = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsPathfinding");
+        isPathing = pluginInterface.GetIpcSubscriber<bool>("MappingTheRealm.IsPathing");
+        getNearestPointOnMesh = pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("MappingTheRealm.GetNearestPointOnMesh");
+        getFloor = pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("MappingTheRealm.GetFloor");
+        calculateWalkingPath = pluginInterface.GetIpcSubscriber<Vector3, Vector3, float, CancellationToken, Task<Vector3[]>>("MappingTheRealm.CalculateWalkingPath");
+        moveTo = pluginInterface.GetIpcSubscriber<Vector3, bool, Task>("MappingTheRealm.MoveTo");
+        moveAlongPath = pluginInterface.GetIpcSubscriber<Vector3[], bool, Task>("MappingTheRealm.MoveAlongPath");
+        stop = pluginInterface.GetIpcSubscriber<object>("MappingTheRealm.Stop");
+        meshStatusCall = getMeshStatus.InvokeFunc;
+        isMovingCall = isMoving.InvokeFunc;
+        isPathfindingCall = isPathfinding.InvokeFunc;
+        isPathingCall = isPathing.InvokeFunc;
+        stopCall = stop.InvokeAction;
     }
 
     public bool IsReady()
     {
-        return IpcGate.Invoke(navIsReady.HasFunction, isReadyCall, fallback: true, IsReadyFailed);
+        if (!getMeshStatus.HasFunction)
+        {
+            return true;
+        }
+        return IsReady(Status());
     }
 
+    // The ground mesh can still be building after the zone's flight map is ready; movement already works then.
     public float BuildProgress()
     {
-        return IpcGate.Invoke(navBuildProgress.HasFunction, buildProgressCall, BuildIdle, BuildProgressFailed);
+        var status = Status();
+        return status.IsBuilding && !IsReady(status) ? Math.Clamp(status.Progress, 0f, 1f) : BuildIdle;
     }
 
+    // True while anything is being walked or flown along a path, whoever started it.
     public bool IsRunning()
     {
-        return IpcGate.Invoke(pathIsRunning.HasFunction, isRunningCall, fallback: false, IsRunningFailed);
+        return IpcGate.Invoke(isMoving.HasFunction, isMovingCall, fallback: false, IsMovingFailed);
     }
 
     public bool IsPathfinding()
     {
-        if (!IpcGate.Invoke(simpleMovePathfindInProgress.HasFunction, simpleMovePathfindInProgressCall, fallback: false, SimpleMovePathfindFailed))
-        {
-            return IpcGate.Invoke(navPathfindInProgress.HasFunction, navPathfindInProgressCall, fallback: false, NavPathfindFailed);
-        }
-        return true;
+        return IpcGate.Invoke(isPathfinding.HasFunction, isPathfindingCall, fallback: false, IsPathfindingFailed);
     }
+
+    // Our route is queued, pathfinding, moving or still winding down after Stop.
+    public bool HasRoute => !route.IsCompleted;
 
     public bool IsBusy()
     {
-        if (!IsRunning())
-        {
-            return IsPathfinding();
-        }
-        return true;
+        return IsRunning() || HasRoute || IsPathfinding();
     }
 
     public Vector3? NearestPoint(Vector3 position, float halfExtentXZ = 5f, float halfExtentY = 5f)
     {
-        return IpcGate.Invoke(nearestPoint.HasFunction, () => nearestPoint.InvokeFunc(position, halfExtentXZ, halfExtentY), null, NearestPointFailed);
+        return IpcGate.Invoke(getNearestPointOnMesh.HasFunction, () => getNearestPointOnMesh.InvokeFunc(position, halfExtentXZ, halfExtentY), null, NearestPointFailed);
     }
 
-    public Vector3? NearestPointReachable(Vector3 position, float halfExtentXZ = 5f, float halfExtentY = 5f)
+    public Vector3? PointOnFloor(Vector3 point, bool allowUnreachable, float halfExtentXZ)
     {
-        return IpcGate.Invoke(nearestPointReachable.HasFunction, () => nearestPointReachable.InvokeFunc(position, halfExtentXZ, halfExtentY), null, NearestPointReachableFailed);
+        return IpcGate.Invoke(getFloor.HasFunction, () => getFloor.InvokeFunc(point, allowUnreachable, halfExtentXZ), null, PointOnFloorFailed);
     }
 
-    public Vector3? NearestStandablePoint(Vector3 position, float halfExtentXZ = 5f, float halfExtentY = 5f)
+    public Vector3? HighestFloor(Vector3 point, bool allowUnreachable, float halfExtentXZ)
     {
-        return NearestPointReachable(position, halfExtentXZ, halfExtentY) ?? NearestPoint(position, halfExtentXZ, halfExtentY);
+        return PointOnFloor(point with { Y = AboveEveryTerrainY }, allowUnreachable, halfExtentXZ);
     }
 
-    public Vector3? PointOnFloor(Vector3 point, bool allowUnlandable, float halfExtentXZ)
+    // A ground path that needs no jumps. Null when the query could not be started.
+    public Task<Vector3[]>? WalkingPath(Vector3 from, Vector3 to, CancellationToken cancel)
     {
-        return IpcGate.Invoke(pointOnFloor.HasFunction, () => pointOnFloor.InvokeFunc(point, allowUnlandable, halfExtentXZ), null, PointOnFloorFailed);
-    }
-
-    public Vector3? HighestFloor(Vector3 point, bool allowUnlandable, float halfExtentXZ)
-    {
-        return PointOnFloor(point with { Y = AboveEveryTerrainY }, allowUnlandable, halfExtentXZ);
-    }
-
-    public int NumWaypoints()
-    {
-        return IpcGate.Invoke(pathNumWaypoints.HasFunction, numWaypointsCall, WaypointsUnavailable, NumWaypointsFailed);
-    }
-
-    public Vector3? CurrentWaypoint()
-    {
-        List<Vector3>? waypoints = IpcGate.Invoke(pathListWaypoints.HasFunction, listWaypointsCall, null, ListWaypointsFailed);
-        if (waypoints == null || waypoints.Count <= 0)
-        {
-            return null;
-        }
-        return waypoints[0];
+        var pending = IpcGate.Invoke<Task<Vector3[]>?>(calculateWalkingPath.HasFunction, () => calculateWalkingPath.InvokeFunc(from, to, 0f, cancel), null, WalkingPathFailed);
+        pending?.ContinueWith(static task => _ = task.Exception, TaskContinuationOptions.OnlyOnFaulted);
+        return pending;
     }
 
     public void Stop()
     {
-        IpcGate.Run(pathStop.HasAction, stopCall, StopFailed);
+        Interlocked.Increment(ref routeSerial);
+        IpcGate.Run(stop.HasAction, stopCall, StopFailed);
     }
 
-    public float Tolerance()
+    // Pathfinds to the destination and follows the path. False when the route could not be requested.
+    public bool MoveTo(Vector3 destination, bool fly)
     {
-        return IpcGate.Invoke(pathGetTolerance.HasFunction, getToleranceCall, NoTolerance, GetToleranceFailed);
+        return StartRoute(moveTo.HasFunction, () => moveTo.InvokeFunc(destination, fly));
     }
 
-    public bool PathfindAndMoveCloseTo(Vector3 destination, bool fly, float arriveWithin)
+    // Follows the waypoints as given, without pathfinding.
+    public bool MoveAlong(Vector3[] waypoints, bool fly)
     {
-        return IpcGate.Invoke(simpleMovePathfindAndMoveCloseTo.HasFunction, () => simpleMovePathfindAndMoveCloseTo.InvokeFunc(destination, fly, arriveWithin), fallback: false, PathfindAndMoveCloseToFailed);
+        return StartRoute(moveAlongPath.HasFunction, () => moveAlongPath.InvokeFunc(waypoints, fly));
     }
 
-    public void MoveAlong(List<Vector3> waypoints, bool fly)
+    private MeshStatus Status()
     {
-        IpcGate.Run(pathMoveTo.HasAction, () =>
+        return IpcGate.Invoke(getMeshStatus.HasFunction, meshStatusCall, default, GetMeshStatusFailed);
+    }
+
+    private static bool IsReady(MeshStatus status) => status.GroundReady || status.FlightReady;
+
+    private bool StartRoute(bool hasFunction, Func<Task> request)
+    {
+        if (!hasFunction)
         {
-            pathMoveTo.InvokeAction(waypoints, fly);
-        }, MoveToFailed);
+            return false;
+        }
+        var previous = route;
+        var replacing = !previous.IsCompleted;
+        // MappingTheRealm refuses a route while another plugin's route or walk is active, and files a failure report for it.
+        if (!replacing && (IsRunning() || IpcGate.Invoke(isPathing.HasFunction, isPathingCall, fallback: false, IsPathingFailed)))
+        {
+            return false;
+        }
+        var serial = Interlocked.Increment(ref routeSerial);
+        if (replacing)
+        {
+            IpcGate.Run(stop.HasAction, stopCall, StopFailed);
+        }
+        route = RunRoute(previous, serial, request);
+        return true;
+    }
+
+    // A stopped route still holds MappingTheRealm's queue until it has wound down, so the next one waits for it.
+    private async Task RunRoute(Task previous, int serial, Func<Task> request)
+    {
+        await previous.ConfigureAwait(false);
+        try
+        {
+            Task? started = null;
+            await Svc.Framework.RunOnFrameworkThread(() =>
+            {
+                if (serial == Volatile.Read(ref routeSerial))
+                {
+                    started = request();
+                }
+            }).ConfigureAwait(false);
+            if (started != null)
+            {
+                await started.ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception)
+        {
+            RunLog.Info("MappingTheRealm ended the route early: " + exception.GetBaseException().Message);
+        }
     }
 }

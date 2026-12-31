@@ -447,7 +447,7 @@ internal static class L
 
         public static readonly LocString Footer = new LocString("plugins.footer", "Install adds the plugin's source repository to Dalamud and queues an install. If one-click install fails (URL drift, network), right-click a plugin name to copy its repo URL and add it manually via /xlsettings -> Experimental -> Custom Plugin Repositories.");
 
-        public static readonly LocString PurposeVnavmesh = new LocString("plugins.purpose.vnavmesh", "Pathfinding, flying, and movement to Triple Triad NPCs.");
+        public static readonly LocString PurposeMappingTheRealm = new LocString("plugins.purpose.mappingTheRealm", "Pathfinding, flying, and movement to Triple Triad NPCs.");
     }
 
     internal static class Log
@@ -536,6 +536,11 @@ internal static class L
         public static readonly LocString New = new LocString("changelog.new", "New");
 
         public static readonly LocPlural Changes = new LocPlural("changelog.changes", "{0} change", "{0} changes");
+
+        public static readonly LocString[] Release1400 = new LocString[1]
+        {
+            new LocString("changelog.r1400.1", "Movement now runs on MappingTheRealm, which replaces the discontinued vnavmesh. Install MappingTheRealm from the Plugins page; vnavmesh is no longer needed")
+        };
 
         public static readonly LocString[] Release1310 = new LocString[1]
         {

@@ -9,15 +9,7 @@ internal sealed class MoveStallTracker
 {
     private Vector3? anchor;
 
-    private Vector3? target;
-
-    private float bestTargetDistance = float.MaxValue;
-
-    private int lastWaypointCount;
-
     private bool followedOnce;
-
-    private bool pathInterrupted;
 
     private long navWedgeSinceMs = Environment.TickCount64;
 
@@ -52,10 +44,6 @@ internal sealed class MoveStallTracker
         }
         if (!following)
         {
-            if (followedOnce)
-            {
-                pathInterrupted = true;
-            }
             if (!followedOnce || !navBusy)
             {
                 navWedgeSinceMs = tickCount;
@@ -63,8 +51,7 @@ internal sealed class MoveStallTracker
             return StallKind.None;
         }
         followedOnce = true;
-        var waypointCount = navmesh.NumWaypoints();
-        if ((waypointCount == -1) ? DisplacedFromAnchor(position) : ClosedOnWaypoint(navmesh, waypointCount, position))
+        if (DisplacedFromAnchor(position))
         {
             navWedgeSinceMs = tickCount;
             return StallKind.None;
@@ -84,35 +71,6 @@ internal sealed class MoveStallTracker
             return false;
         }
         anchor = position;
-        return true;
-    }
-
-    private bool ClosedOnWaypoint(NavmeshIPC navmesh, int waypointCount, Vector3 position)
-    {
-        var waypointReached = target is { } && !pathInterrupted && waypointCount < lastWaypointCount;
-        var retarget = target is null || pathInterrupted || waypointCount > lastWaypointCount;
-        if (waypointReached | retarget)
-        {
-            pathInterrupted = false;
-            lastWaypointCount = waypointCount;
-            target = navmesh.CurrentWaypoint();
-            bestTargetDistance = (target is { } waypoint) ? Vector3.Distance(position, waypoint) : float.MaxValue;
-            if (target is null)
-            {
-                return DisplacedFromAnchor(position);
-            }
-            return waypointReached;
-        }
-        if (target is null)
-        {
-            return DisplacedFromAnchor(position);
-        }
-        var targetDistance = Vector3.Distance(position, target.Value);
-        if (targetDistance >= bestTargetDistance - StuckDetector.ProgressEpsilonMeters)
-        {
-            return false;
-        }
-        bestTargetDistance = targetDistance;
         return true;
     }
 }

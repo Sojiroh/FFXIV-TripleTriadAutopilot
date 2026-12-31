@@ -63,11 +63,7 @@ public abstract partial class AutoCommon
         }
         Status = "Landing";
         var from = ECommons.DalamudServices.Svc.Objects.LocalPlayer?.Position ?? around;
-        var spotCount = FindLandingSpots(around, standOffMeters, from, allowUnlandable: false, landingSpots);
-        if (spotCount == 0)
-        {
-            spotCount = FindLandingSpots(around, standOffMeters, from, allowUnlandable: true, landingSpots);
-        }
+        var spotCount = FindLandingSpots(around, standOffMeters, from, landingSpots);
         if (spotCount == 0)
         {
             Diag(scope + ": no floor to land on around " + FormatPosition(around) + "; descending where the flight ended");
@@ -157,12 +153,12 @@ public abstract partial class AutoCommon
         NavmeshIPC.Instance.Stop();
     }
 
-    private static int FindLandingSpots(Vector3 around, float standOffMeters, Vector3 from, bool allowUnlandable, Vector3[] spots)
+    private static int FindLandingSpots(Vector3 around, float standOffMeters, Vector3 from, Vector3[] spots)
     {
         var navmesh = NavmeshIPC.Instance;
         var ringAroundTarget = standOffMeters > LandsOnTheSpot;
         var count = 0;
-        if (!ringAroundTarget && LandingFloor(navmesh, around, allowUnlandable) is { } centerSpot)
+        if (!ringAroundTarget && LandingFloor(navmesh, around) is { } centerSpot)
         {
             spots[count++] = centerSpot;
         }
@@ -171,7 +167,7 @@ public abstract partial class AutoCommon
         {
             var angle = (float)Math.PI * 2f * i / LandingRingPoints;
             var point = around + new Vector3(MathF.Cos(angle) * ringRadius, 0f, MathF.Sin(angle) * ringRadius);
-            if (LandingFloor(navmesh, point, allowUnlandable) is { } ringSpot)
+            if (LandingFloor(navmesh, point) is { } ringSpot)
             {
                 spots[count++] = ringSpot;
             }
@@ -181,7 +177,7 @@ public abstract partial class AutoCommon
             return count;
         }
         SortNearestFirst(spots, count, from);
-        if (LandingFloor(navmesh, around, allowUnlandable) is { } fallbackSpot)
+        if (LandingFloor(navmesh, around) is { } fallbackSpot)
         {
             spots[count++] = fallbackSpot;
         }
@@ -204,5 +200,5 @@ public abstract partial class AutoCommon
         }
     }
 
-    private static Vector3? LandingFloor(NavmeshIPC navmesh, Vector3 point, bool allowUnlandable) => navmesh.PointOnFloor(point with { Y = point.Y + LandingProbeLiftMeters }, allowUnlandable, LandingFloorHalfExtentMeters);
+    private static Vector3? LandingFloor(NavmeshIPC navmesh, Vector3 point) => navmesh.PointOnFloor(point with { Y = point.Y + LandingProbeLiftMeters }, allowUnreachable: false, LandingFloorHalfExtentMeters);
 }

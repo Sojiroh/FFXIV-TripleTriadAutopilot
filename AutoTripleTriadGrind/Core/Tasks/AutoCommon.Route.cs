@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using System.Numerics;
+using System.Threading;
 using System.Threading.Tasks;
 using AutoTripleTriadGrind.Core.Ipc;
 using AutoTripleTriadGrind.Core.Travel;
@@ -133,45 +133,53 @@ public abstract partial class AutoCommon
     private async Task<GroundRoute> ProbeGroundRoute(Vector3 from, Vector3 to)
     {
         var navmesh = NavmeshIPC.Instance;
-        if (!navmesh.NearestPoint(from).HasValue || navmesh.NearestPoint(to) is not { } goal)
+        if (!navmesh.NearestPoint(from).HasValue || navmesh.NearestPoint(to, RouteGoalHalfExtentMeters, RouteGoalHalfExtentMeters) is not { } goal)
         {
             return default;
         }
-        Task<List<Vector3>>? pending = NavmeshPathfindIPC.Instance.Pathfind(from, goal, fly: false);
+        var waypoints = await QueryWalkingPath(from, goal);
+        // The nearest point may lie on a piece nothing connects to, such as behind a counter; aim for the reachable floor beside it then.
+        if (waypoints is { Length: 0 } && navmesh.PointOnFloor(to with { Y = to.Y + SnapLiftMeters }, allowUnreachable: false, RouteGoalHalfExtentMeters) is { } beside)
+        {
+            waypoints = await QueryWalkingPath(from, beside);
+        }
+        return waypoints == null ? default : MeasureGroundRoute(waypoints, from, goal);
+    }
+
+    private async Task<Vector3[]?> QueryWalkingPath(Vector3 from, Vector3 to)
+    {
+        using var query = CancellationTokenSource.CreateLinkedTokenSource(CancelToken);
+        query.CancelAfter(RouteQueryTimeoutMs);
+        var pending = NavmeshIPC.Instance.WalkingPath(from, to, query.Token);
         if (pending == null)
         {
-            return default;
+            return null;
         }
-        var deadline = Environment.TickCount64 + RouteQueryTimeoutMs;
         while (!pending.IsCompleted)
         {
-            if (CancelToken.IsCancellationRequested || Environment.TickCount64 >= deadline)
+            if (query.IsCancellationRequested)
             {
-                return default;
+                return null;
             }
             await NextFrame();
         }
-        if (!pending.IsCompletedSuccessfully)
+        if (pending.IsFaulted)
         {
             Diag("Route: the ground route query faulted: " + pending.Exception?.GetBaseException().Message);
-            return default;
         }
-        return MeasureGroundRoute(pending.Result, from, goal);
+        return pending.IsCompletedSuccessfully ? pending.Result : null;
     }
 
-    private static GroundRoute MeasureGroundRoute(List<Vector3>? waypoints, Vector3 from, Vector3 goal)
+    // An empty path means no route: it measures as ending at the start, the whole distance short of the goal.
+    private static GroundRoute MeasureGroundRoute(Vector3[] waypoints, Vector3 from, Vector3 goal)
     {
-        if (waypoints == null || waypoints.Count < 2)
+        var lengthMeters = 0f;
+        var endPoint = from;
+        for (var i = 0; i < waypoints.Length; i++)
         {
-            return default;
+            lengthMeters += Vector3.Distance(endPoint, waypoints[i]);
+            endPoint = waypoints[i];
         }
-        var endIndex = waypoints.Count - 2;
-        var lengthMeters = Vector3.Distance(from, waypoints[0]);
-        for (var i = 1; i <= endIndex; i++)
-        {
-            lengthMeters += Vector3.Distance(waypoints[i - 1], waypoints[i]);
-        }
-        var endPoint = waypoints[endIndex];
         var shortfallMeters = Vector3.Distance(endPoint, goal);
         if (!(shortfallMeters > PartialRouteGapMeters))
         {

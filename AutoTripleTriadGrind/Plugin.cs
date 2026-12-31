@@ -1,7 +1,6 @@
 using System;
 using System.Globalization;
 using System.IO;
-using System.Threading.Tasks;
 using AutoTripleTriadGrind.Core;
 using AutoTripleTriadGrind.Core.Debug;
 using AutoTripleTriadGrind.Core.Game.Watchers;
@@ -25,8 +24,6 @@ namespace AutoTripleTriadGrind;
 public sealed class Plugin : IDalamudPlugin, IDisposable
 {
     private const string GotoSubcommand = "goto";
-
-    private const string NavmeshIpcProviderMarker = "Navmesh.IPCProvider";
 
     private readonly DutyWatcher dutyWatcher;
 
@@ -63,7 +60,6 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
         Instance = this;
         ECommonsMain.Init(PluginInterface, this);
         CLibMain.Init(PluginInterface, this, CLibModule.Automation);
-        TaskScheduler.UnobservedTaskException += OnUnobservedTaskException;
         Configuration = (PluginInterface.GetPluginConfig() as Configuration) ?? new Configuration();
         History = new RunHistory();
         Controller = new AutoTriadController();
@@ -97,7 +93,6 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
     public void Dispose()
     {
         Controller.Stop();
-        TaskScheduler.UnobservedTaskException -= OnUnobservedTaskException;
         PluginInterface.UiBuilder.Draw -= OnDraw;
         PluginInterface.UiBuilder.OpenConfigUi -= ToggleConfigUi;
         PluginInterface.UiBuilder.OpenMainUi -= ToggleMainUi;
@@ -226,20 +221,6 @@ public sealed class Plugin : IDalamudPlugin, IDisposable
             return true;
         }
         return false;
-    }
-
-    private static void OnUnobservedTaskException(object? sender, UnobservedTaskExceptionEventArgs eventArgs)
-    {
-        if (eventArgs.Observed)
-        {
-            return;
-        }
-        if (!eventArgs.Exception.ToString().Contains(NavmeshIpcProviderMarker, StringComparison.Ordinal))
-        {
-            return;
-        }
-        eventArgs.SetObserved();
-        RunLog.Debug("Observed a navmesh IPC task fault: " + eventArgs.Exception.GetBaseException().Message);
     }
 
     private void InitializeLocalization()

@@ -67,7 +67,7 @@ https://sojiroh.github.io/SojirohPlugins/pluginmaster.json
 
 Tick **Enabled**, click **+**, then **Save and Close**. Open `/xlplugins` → **All Plugins**, search for **Triple Triad Autopilot**, and install.
 
-The plugin needs **vnavmesh** (pathfinding, flying and movement to the NPCs) from `https://puni.sh/api/repository/veyn`. Run `/tta deps` to see what is installed; the Plugins page installs missing ones with one click.
+The plugin needs **MappingTheRealm** (pathfinding, flying and movement to the NPCs) from `https://love.puni.sh/ment.json`. Run `/tta deps` to see what is installed; the Plugins page installs missing ones with one click.
 
 ## Commands
 

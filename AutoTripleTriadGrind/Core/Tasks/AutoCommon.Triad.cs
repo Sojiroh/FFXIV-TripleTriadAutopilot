@@ -240,7 +240,7 @@ public abstract partial class AutoCommon
         }
         var npcPosition = target.Position;
         var groundRoute = await ProbeGroundRoute(localPlayer.Position, npcPosition);
-        var standPoint = ((groundRoute.Kind == GroundRouteKind.Unknown) ? npcPosition : groundRoute.End);
+        var standPoint = ((groundRoute.LengthMeters > 0f) ? groundRoute.End : npcPosition);
         Diag($"Walking up to {run.Name}, {DistanceTo(npcPosition):F1}m away, toward {FormatPosition(standPoint)} ({groundRoute.Kind} ground route).");
         var approach = new MoveOp(move => move.MoveInZone(standPoint, walkMovement.WithTolerance(TalkApproachToleranceMeters), () => NpcInteraction.CanTalkTo(target)));
         await RunCancellable(approach, TalkApproachWatchdogMs, "triad-approach", StuckDetector.MoveStallAbort("triad-approach"));

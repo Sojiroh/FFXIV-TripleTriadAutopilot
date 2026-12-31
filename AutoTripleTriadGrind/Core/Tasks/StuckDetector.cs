@@ -16,13 +16,13 @@ internal static class StuckDetector
 
     internal const int NavWedgeTimeoutMs = 3000;
 
-    internal const float ProgressEpsilonMeters = 1f;
-
     internal const int FalseStartMs = 1500;
 
     internal const float OffMeshProbeMeters = 5f;
 
     private const float UnderWorldClearanceMeters = 10f;
+
+    private const float FeetProbeLiftMeters = 1f;
 
     internal const int OffMeshConfirmMs = 1000;
 
@@ -58,15 +58,16 @@ internal static class StuckDetector
             return false;
         }
         var position = localPlayer.Position;
-        if (navmesh.NearestPointReachable(position).HasValue)
-        {
-            return false;
-        }
         if (!navmesh.NearestPoint(position).HasValue)
         {
             return true;
         }
-        if (navmesh.HighestFloor(position, allowUnlandable: false, OffMeshProbeMeters) is { } floor)
+        // The nearest point may lie on an unreachable piece, so a reachable floor at the feet is what proves the character is on the world.
+        if (navmesh.PointOnFloor(position with { Y = position.Y + FeetProbeLiftMeters }, allowUnreachable: false, OffMeshProbeMeters) is { } underfoot && position.Y - underfoot.Y <= OffMeshProbeMeters)
+        {
+            return false;
+        }
+        if (navmesh.HighestFloor(position, allowUnreachable: false, OffMeshProbeMeters) is { } floor)
         {
             return floor.Y - position.Y > UnderWorldClearanceMeters;
         }
